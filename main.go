@@ -84,6 +84,10 @@ func run() error {
 func publishPage(config *Config, logger *Logger, page PageData, progress *CloudProgress) error {
 	page.MediaSize, page.Uploaded, page.Remaining = DescribeCloudProgress(progress, time.Now())
 
+	if progress != nil && progress.Local.Bytes > 0 && page.Uploaded != Unavailable {
+		page.Share, page.ShareKnown = progress.UploadedPercent(), true
+	}
+
 	logger.Debugf("Total: %s", page.MediaSize)
 	logger.Debugf("Downloads: %s", page.DownloadSize)
 	logger.Debugf("Uploaded: %s", page.Uploaded)

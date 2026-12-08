@@ -19,6 +19,8 @@ func samplePage() PageData {
 		Maintenance:    "",
 		Uploaded:       "19.53 TB (42.0%)",
 		Remaining:      "27.02 TB (58.0%)",
+		Share:          42,
+		ShareKnown:     true,
 	}
 }
 
@@ -51,24 +53,22 @@ func TestRenderPage(t *testing.T) {
 	html, err := RenderPage(samplePage())
 	require.NoError(t, err)
 
-	t.Run("renders every figure with its label, in order", func(t *testing.T) {
-		// Maintenance sits last: it is usually empty, and a blank tile between
-		// two figures reads as a missing number rather than as no notice.
-		ordered := []string{
-			"<strong>Total:</strong> 46.54 TB",
-			"<strong>Downloads:</strong> 1.21 GB",
-			"<strong>Uploaded:</strong> 19.53 TB (42.0%)",
-			"<strong>Remaining:</strong> 27.02 TB (58.0%)",
-			"<strong>Maintenance:</strong>",
-		}
+	t.Run("renders every figure", func(t *testing.T) {
+		assert.Contains(t, html, "19.53 TB</span> of <span class=\"fig\">46.54 TB</span> is in the cloud.")
+		assert.Contains(t, html, "<dt>In the cloud</dt>")
+		assert.Contains(t, html, "<dd>19.53 TB <small>42.0%</small></dd>")
+		assert.Contains(t, html, "<dd>27.02 TB <small>58.0%</small></dd>")
+		assert.Contains(t, html, "<dd>1.21 GB</dd>")
+	})
 
-		previous := -1
-		for _, want := range ordered {
-			at := strings.Index(html, want)
-			require.GreaterOrEqual(t, at, 0, "missing %s", want)
-			assert.Greater(t, at, previous, "%s is out of order", want)
-			previous = at
-		}
+	t.Run("draws the shelf from the share", func(t *testing.T) {
+		assert.Equal(t, slatCount, strings.Count(html, "<i "))
+		assert.Equal(t, 21, strings.Count(html, `<i class="moved"`))
+		assert.Contains(t, html, `aria-label="42.0% of the library uploaded"`)
+	})
+
+	t.Run("an empty maintenance notice is not rendered", func(t *testing.T) {
+		assert.NotContains(t, html, `<section class="notice">`)
 	})
 
 	t.Run("links the favicon", func(t *testing.T) {
@@ -89,8 +89,8 @@ func TestRenderPage(t *testing.T) {
 		// A palette missing a property inherits it from :root, which silently
 		// leaves one Plex colour stranded in an otherwise different theme.
 		properties := []string{
-			"--page-bg", "--panel-bg", "--tile-bg", "--tile-border", "--text",
-			"--label", "--button-bg", "--button-bg-hover", "--button-text", "--shadow",
+			"--page-bg", "--text", "--muted", "--moved", "--waiting", "--rule",
+			"--button-bg", "--button-bg-hover", "--button-text", "--focus",
 		}
 		for _, theme := range Themes {
 			block := cssBlock(t, html, `:root[data-theme="`+theme.Value+`"]`)
@@ -152,6 +152,55 @@ func TestRenderPageEscapesMaintenanceNotice(t *testing.T) {
 
 	assert.NotContains(t, html, "<script>alert")
 	assert.Contains(t, html, "&lt;script&gt;")
+}
+
+func TestRenderPageShowsMaintenanceNotice(t *testing.T) {
+	page := samplePage()
+	page.Maintenance = "Offline on Saturday."
+
+	html, err := RenderPage(page)
+	require.NoError(t, err)
+
+	assert.Contains(t, html, `<section class="notice">`)
+	assert.Contains(t, html, "<p>Offline on Saturday.</p>")
+}
+
+func TestRenderPageWithoutMeasurement(t *testing.T) {
+	page := samplePage()
+	page.ShareKnown = false
+	page.MediaSize, page.Uploaded, page.Remaining = Unavailable, Unavailable, Unavailable
+
+	html, err := RenderPage(page)
+	require.NoError(t, err)
+
+	assert.Contains(t, html, "Upload progress is unavailable.")
+	assert.NotContains(t, html, `class="shelf"`)
+}
+
+func TestRenderPageFlagsStaleFigures(t *testing.T) {
+	page := samplePage()
+	page.Uploaded = "19.53 TB (42.0%, as of 2 Jan 15:04)"
+
+	html, err := RenderPage(page)
+	require.NoError(t, err)
+
+	assert.Contains(t, html, "from 2 Jan 15:04")
+	assert.Contains(t, html, "<dd>19.53 TB <small>42.0%</small></dd>")
+}
+
+func TestShelfOf(t *testing.T) {
+	moved := func(share float64) int {
+		count := 0
+		for _, slat := range shelfOf(share) {
+			if slat.Moved {
+				count++
+			}
+		}
+		return count
+	}
+	assert.Equal(t, 0, moved(0))
+	assert.Equal(t, 25, moved(50))
+	assert.Equal(t, slatCount, moved(100))
 }
 
 func TestWriteFavicon(t *testing.T) {
