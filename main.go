@@ -7,7 +7,7 @@ import (
 )
 
 // VERSION is bumped whenever a change becomes eligible for commit.
-const VERSION = "0.5.1"
+const VERSION = "0.6.0"
 
 func main() {
 	if err := run(); err != nil {
